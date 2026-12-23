@@ -8,7 +8,5 @@ Production React + Vite + Tailwind CSS + Netlify Serverless Functions web app bu
 3. Build settings (auto-detected from `netlify.toml`):
    - Build command: `npm run build`
    - Publish directory: `dist`
-4. Open **Site configuration → Environment variables** → Add:
-   - Key: `GEMINI_API_KEY`
-   - Value: Your free Google AI Studio API key
+4. No AI key is needed: the AI features use **Netlify AI Gateway**, which bills usage to your Netlify credits and starts working after the first production deploy.
 5. Click **Trigger deploy → Deploy site**. Open on Android/iOS Chrome and tap **Add to Home Screen** for native app feel!
