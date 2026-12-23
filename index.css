@@ -1,0 +1,118 @@
+@import 'katex/dist/katex.min.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.25);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.45);
+  }
+}
+
+/* Crisp ChatGPT-grade Markdown Prose styling */
+.ca-prose {
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+.ca-prose h1,
+.ca-prose h2,
+.ca-prose h3 {
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.45rem;
+}
+.ca-prose h3 {
+  font-size: 1.02rem;
+}
+.ca-prose p {
+  margin-bottom: 0.65rem;
+}
+.ca-prose p:last-child {
+  margin-bottom: 0;
+}
+.ca-prose ul,
+.ca-prose ol {
+  margin: 0.4rem 0 0.75rem 1.25rem;
+}
+.ca-prose ul {
+  list-style-type: disc;
+}
+.ca-prose ol {
+  list-style-type: decimal;
+}
+.ca-prose li {
+  margin-bottom: 0.28rem;
+}
+.ca-prose strong {
+  font-weight: 700;
+}
+.ca-prose blockquote {
+  border-left: 3px solid #10b981;
+  padding-left: 0.85rem;
+  margin: 0.7rem 0;
+  opacity: 0.92;
+}
+.ca-prose code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.84em;
+  padding: 0.14rem 0.38rem;
+  border-radius: 0.35rem;
+  background: rgba(16, 185, 129, 0.12);
+}
+.ca-prose pre {
+  overflow-x: auto;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #0f172a;
+  color: #e2e8f0;
+  margin: 0.75rem 0;
+}
+.ca-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+.ca-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8rem 0;
+  font-size: 0.86rem;
+  display: block;
+  overflow-x: auto;
+}
+.ca-prose th,
+.ca-prose td {
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+.ca-prose th {
+  background: rgba(16, 185, 129, 0.12);
+  font-weight: 700;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

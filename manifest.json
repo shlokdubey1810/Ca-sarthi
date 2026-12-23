@@ -1,0 +1,17 @@
+{
+  "name": "CA Sarthi — ICAI CA Foundation AI Examiner",
+  "short_name": "CA Sarthi",
+  "description": "Strict ICAI Examiner, Unlimited CBT & Subjective Tests, Sticky Notes & Live ICAI Notices for CA Foundation.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
