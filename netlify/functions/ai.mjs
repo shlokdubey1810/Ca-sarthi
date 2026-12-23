@@ -1,5 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
-
 const PAPER_SYLLABUS = {
   'Paper 1': {
     name: 'Paper 1: Accounting (100 Marks — Subjective)',
@@ -208,59 +206,151 @@ RETURN ONLY A VALID JSON OBJECT (no markdown fences):
 }`;
 }
 
-// Only models served by Netlify AI Gateway work here.
-const FAST_MODELS = ['gemini-helium', 'gemini-3.8-flash'];
-const DEEP_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-3.8-flash'];
-const EXAMINER_MODELS = ['gemini-helium', 'gemini-4-neon', 'gemini-3.8-flash'];
-
-// Netlify AI Gateway supplies the credentials the SDK picks up by default.
-// The key saved in the app's Settings is used only when they are absent.
-function createClient(req) {
-  const userKey = req.headers.get('x-gemini-key');
-  if (userKey && !process.env.GEMINI_API_KEY) {
-    return new GoogleGenAI({ apiKey: userKey });
-  }
-  return new GoogleGenAI({});
+function parseModelList(envValue, fallbackList) {
+  if (!envValue || !envValue.trim()) return fallbackList;
+  const parsed = envValue
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : fallbackList;
 }
 
-// SDK errors carry the raw JSON response body as their message.
-function readableError(err) {
+// Top Gemini models first (with HIGH thinking enabled automatically).
+// You can also override/add any new Google AI Studio model IDs via Netlify Env Vars.
+const FAST_MODELS = parseModelList(process.env.GEMINI_FAST_MODELS, [
+  'gemini-helium',
+  'gemini-4-neon',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+]);
+
+const DEEP_MODELS = parseModelList(process.env.GEMINI_DEEP_MODELS, [
+  'gemini-4-neon',
+  'gemini-helium',
+  'gemini-3.8-flash',
+  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+]);
+
+const EXAMINER_MODELS = parseModelList(process.env.GEMINI_EXAMINER_MODELS, [
+  'gemini-4-neon',
+  'gemini-helium',
+  'gemini-3.8-flash',
+  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+]);
+
+// Uses your Netlify GOOGLE_AI_API_KEY first so NO user ever has to enter a key.
+// Completely ignores Netlify AI Gateway tokens (zero Netlify credit usage).
+function resolveApiKey(req) {
+  const serverKey = (process.env.GOOGLE_AI_API_KEY || '').trim();
+  if (serverKey) return serverKey;
+
+  const legacyEnvKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (legacyEnvKey.startsWith('AIza')) return legacyEnvKey;
+
+  const userKey = (req.headers.get('x-gemini-key') || '').trim();
+  if (userKey) return userKey;
+
+  return '';
+}
+
+async function requestGemini({ apiKey, model, contents, systemInstruction, jsonMode, temperature, thinkingLevel }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const generationConfig = {
+    temperature,
+    maxOutputTokens: 16384,
+    ...(jsonMode && { responseMimeType: 'application/json' }),
+    ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
+  };
+
+  const payload = {
+    contents,
+    generationConfig,
+    ...(systemInstruction && {
+      systemInstruction: {
+        parts: [{ text: systemInstruction }],
+      },
+    }),
+  };
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const rawText = await res.text();
+  let data = {};
   try {
-    return JSON.parse(err.message).error.message || err.message;
+    data = JSON.parse(rawText);
   } catch {
-    return err.message;
+    data = {};
   }
+
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('')
+    .trim();
+
+  if (!text) {
+    throw new Error('Empty response');
+  }
+
+  return text;
 }
 
-async function callGemini({ ai, models, contents, systemInstruction, jsonMode = false, temperature = 0.2 }) {
+async function callGemini({
+  apiKey,
+  models,
+  contents,
+  systemInstruction,
+  jsonMode = false,
+  temperature = 0.2,
+  thinkingLevel = 'HIGH',
+}) {
   let lastError = null;
 
   for (const model of models) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
+    const tryLevels = thinkingLevel ? [thinkingLevel, null] : [null];
+
+    for (const level of tryLevels) {
+      try {
+        const text = await requestGemini({
+          apiKey,
+          model,
+          contents,
+          systemInstruction,
+          jsonMode,
           temperature,
-          maxOutputTokens: 8192,
-          ...(systemInstruction && { systemInstruction }),
-          ...(jsonMode && { responseMimeType: 'application/json' }),
-        },
-      });
-
-      const text = response.text?.trim();
-      if (!text) {
-        lastError = `${model}: Empty response`;
-        continue;
+          thinkingLevel: level,
+        });
+        return {
+          text,
+          modelUsed: level ? `${model} (${level.toLowerCase()})` : model,
+        };
+      } catch (err) {
+        lastError = `${model}: ${err.message || 'Request failed'}`;
+        if (level && err.status === 400) {
+          continue;
+        }
+        break;
       }
-
-      return { text, modelUsed: model };
-    } catch (err) {
-      lastError = `${model}: ${readableError(err)}`;
     }
   }
 
-  throw new Error(lastError || 'All Gemini models failed. Please try again.');
+  throw new Error(lastError || 'All Gemini models failed. Please check your Google Gemini API key.');
 }
 
 function safeParseJson(raw) {
@@ -289,9 +379,18 @@ export default async (req) => {
   }
 
   try {
-    const body = JSON.parse((await req.text()) || '{}');
-    const ai = createClient(req);
+    const apiKey = resolveApiKey(req);
+    if (!apiKey) {
+      return Response.json(
+        {
+          error: 'MISSING_API_KEY',
+          message: 'Server par GOOGLE_AI_API_KEY set nahi hai. Netlify Environment Variables mein GOOGLE_AI_API_KEY add karein.',
+        },
+        { status: 400, headers }
+      );
+    }
 
+    const body = JSON.parse((await req.text()) || '{}');
     const { action = 'chat', paperKey = 'Paper 2', mode = 'chat', modelTier = 'balanced' } = body;
 
     const models = modelTier === 'deep' ? DEEP_MODELS : FAST_MODELS;
@@ -323,12 +422,13 @@ export default async (req) => {
 
       const systemInstruction = buildExaminerPrompt(paperKey, questionText, maxMarks);
       const result = await callGemini({
-        ai,
+        apiKey,
         models: modelTier === 'deep' ? DEEP_MODELS : EXAMINER_MODELS,
         contents: [{ role: 'user', parts }],
         systemInstruction,
         jsonMode: true,
         temperature: 0.15,
+        thinkingLevel: 'HIGH',
       });
 
       const evaluation = safeParseJson(result.text);
@@ -338,12 +438,13 @@ export default async (req) => {
     if (action === 'generate_test') {
       const systemInstruction = buildTestGeneratorPrompt(body);
       const result = await callGemini({
-        ai,
+        apiKey,
         models: FAST_MODELS,
         contents: [{ role: 'user', parts: [{ text: 'Generate the CA Foundation test JSON now. Verify all math and ICAI New Scheme rules.' }] }],
         systemInstruction,
         jsonMode: true,
         temperature: 0.35,
+        thinkingLevel: 'HIGH',
       });
 
       const test = safeParseJson(result.text);
@@ -386,12 +487,13 @@ Language Rule: Mirror the student's language naturally (clear English for Englis
     });
 
     const result = await callGemini({
-      ai,
+      apiKey,
       models,
       contents,
       systemInstruction,
       jsonMode: false,
       temperature: 0.3,
+      thinkingLevel: 'HIGH',
     });
 
     return Response.json({ ok: true, reply: result.text, modelUsed: result.modelUsed }, { headers });
