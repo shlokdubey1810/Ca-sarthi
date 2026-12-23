@@ -102,11 +102,7 @@ export default function TestArena({
         setSubjSeconds((res.test?.durationMinutes || 45) * 60);
       }
     } catch (e) {
-      setError(
-        e.code === 'API_KEY_MISSING'
-          ? 'Gemini API key missing. Open Settings or add GEMINI_API_KEY in Netlify (or try Instant Sample MCQ below).'
-          : e.message || 'Could not generate test.'
-      );
+      setError(e.message || 'Could not generate test.');
     } finally {
       setLoading(false);
     }

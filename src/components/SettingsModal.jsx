@@ -116,14 +116,14 @@ export default function SettingsModal({
               onChange={(e) => setLocalSettings({ ...localSettings, modelTier: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
             >
-              <option value="balanced">Ultra Fast (Gemini 2.5 Flash — Recommended)</option>
-              <option value="deep">Deep Examiner Pro (Gemini 2.5 Pro with Flash fallback)</option>
+              <option value="balanced">Ultra Fast (Gemini Helium — Recommended)</option>
+              <option value="deep">Deep Examiner Pro (Gemini Neon with Helium fallback)</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Optional Gemini API Key (Leave blank if set in Netlify Env Vars)
+              Optional Gemini API Key (normally not needed)
             </label>
             <input
               type="password"
@@ -133,7 +133,7 @@ export default function SettingsModal({
               className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
             />
             <p className="text-[11px] text-slate-400 mt-1">
-              Best practice: Set <code className="text-emerald-500">GEMINI_API_KEY</code> once inside Netlify Site Settings → Environment Variables so no key is needed here.
+              AI runs through Netlify AI Gateway without a key. A key saved here is used only if the gateway is unavailable.
             </p>
           </div>
         </div>

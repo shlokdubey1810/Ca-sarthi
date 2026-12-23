@@ -315,11 +315,7 @@ export default function ChatWorkspace({
         messages: [...nextMessages, assistantMsg],
       });
     } catch (err) {
-      if (err.code === 'API_KEY_MISSING') {
-        setErrorMsg('Gemini API key missing! Open Settings (top right) or set GEMINI_API_KEY in Netlify.');
-      } else {
-        setErrorMsg(err.message || 'Network or AI error. Please try again.');
-      }
+      setErrorMsg(err.message || 'Network or AI error. Please try again.');
     } finally {
       setLoading(false);
     }

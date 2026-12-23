@@ -1,3 +1,5 @@
+import { GoogleGenAI } from '@google/genai';
+
 const PAPER_SYLLABUS = {
   'Paper 1': {
     name: 'Paper 1: Accounting (100 Marks — Subjective)',
@@ -206,48 +208,47 @@ RETURN ONLY A VALID JSON OBJECT (no markdown fences):
 }`;
 }
 
-async function callGemini({ apiKey, models, contents, systemInstruction, jsonMode = false, temperature = 0.2 }) {
+// Only models served by Netlify AI Gateway work here.
+const FAST_MODELS = ['gemini-helium', 'gemini-3.8-flash'];
+const DEEP_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-3.8-flash'];
+const EXAMINER_MODELS = ['gemini-helium', 'gemini-4-neon', 'gemini-3.8-flash'];
+
+// Netlify AI Gateway supplies the credentials the SDK picks up by default.
+// The key saved in the app's Settings is used only when they are absent.
+function createClient(req) {
+  const userKey = req.headers.get('x-gemini-key');
+  if (userKey && !process.env.GEMINI_API_KEY) {
+    return new GoogleGenAI({ apiKey: userKey });
+  }
+  return new GoogleGenAI({});
+}
+
+// SDK errors carry the raw JSON response body as their message.
+function readableError(err) {
+  try {
+    return JSON.parse(err.message).error.message || err.message;
+  } catch {
+    return err.message;
+  }
+}
+
+async function callGemini({ ai, models, contents, systemInstruction, jsonMode = false, temperature = 0.2 }) {
   let lastError = null;
 
   for (const model of models) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const body = {
+      const response = await ai.models.generateContent({
+        model,
         contents,
-        generationConfig: {
+        config: {
           temperature,
           maxOutputTokens: 8192,
+          ...(systemInstruction && { systemInstruction }),
+          ...(jsonMode && { responseMimeType: 'application/json' }),
         },
-      };
-
-      if (systemInstruction) {
-        body.systemInstruction = { parts: [{ text: systemInstruction }] };
-      }
-
-      if (jsonMode) {
-        body.generationConfig.responseMimeType = 'application/json';
-      }
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        const msg = data?.error?.message || `HTTP ${res.status}`;
-        lastError = `${model}: ${msg}`;
-        if ([404, 429, 500, 503].includes(res.status)) continue;
-        throw new Error(msg);
-      }
-
-      const text = data?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text || '')
-        .join('')
-        .trim();
-
+      const text = response.text?.trim();
       if (!text) {
         lastError = `${model}: Empty response`;
         continue;
@@ -255,11 +256,11 @@ async function callGemini({ apiKey, models, contents, systemInstruction, jsonMod
 
       return { text, modelUsed: model };
     } catch (err) {
-      lastError = `${model}: ${err.message}`;
+      lastError = `${model}: ${readableError(err)}`;
     }
   }
 
-  throw new Error(lastError || 'All Gemini models failed. Please check API key and quota.');
+  throw new Error(lastError || 'All Gemini models failed. Please try again.');
 }
 
 function safeParseJson(raw) {
@@ -271,7 +272,7 @@ function safeParseJson(raw) {
   return JSON.parse(cleaned);
 }
 
-export async function handler(event) {
+export default async (req) => {
   const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
@@ -279,34 +280,21 @@ export async function handler(event) {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
   };
 
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 204, headers, body: '' };
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers });
   }
 
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
+  if (req.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
   }
 
   try {
-    const body = JSON.parse(event.body || '{}');
-    const apiKey = process.env.GEMINI_API_KEY || event.headers['x-gemini-key'] || event.headers['X-Gemini-Key'];
-
-    if (!apiKey) {
-      return {
-        statusCode: 401,
-        headers,
-        body: JSON.stringify({
-          error: 'API_KEY_MISSING',
-          message: 'Gemini API key set nahi hai. Netlify Environment Variables mein GEMINI_API_KEY daalein ya Settings mein key save karein.',
-        }),
-      };
-    }
+    const body = JSON.parse((await req.text()) || '{}');
+    const ai = createClient(req);
 
     const { action = 'chat', paperKey = 'Paper 2', mode = 'chat', modelTier = 'balanced' } = body;
 
-    const fastModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    const deepModels = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'];
-    const models = modelTier === 'deep' ? deepModels : fastModels;
+    const models = modelTier === 'deep' ? DEEP_MODELS : FAST_MODELS;
 
     if (action === 'evaluate') {
       const { questionText = '', maxMarks = '', writtenAnswer = '', images = [] } = body;
@@ -335,8 +323,8 @@ export async function handler(event) {
 
       const systemInstruction = buildExaminerPrompt(paperKey, questionText, maxMarks);
       const result = await callGemini({
-        apiKey,
-        models: modelTier === 'deep' ? deepModels : ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+        ai,
+        models: modelTier === 'deep' ? DEEP_MODELS : EXAMINER_MODELS,
         contents: [{ role: 'user', parts }],
         systemInstruction,
         jsonMode: true,
@@ -344,18 +332,14 @@ export async function handler(event) {
       });
 
       const evaluation = safeParseJson(result.text);
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({ ok: true, evaluation, modelUsed: result.modelUsed }),
-      };
+      return Response.json({ ok: true, evaluation, modelUsed: result.modelUsed }, { headers });
     }
 
     if (action === 'generate_test') {
       const systemInstruction = buildTestGeneratorPrompt(body);
       const result = await callGemini({
-        apiKey,
-        models: fastModels,
+        ai,
+        models: FAST_MODELS,
         contents: [{ role: 'user', parts: [{ text: 'Generate the CA Foundation test JSON now. Verify all math and ICAI New Scheme rules.' }] }],
         systemInstruction,
         jsonMode: true,
@@ -363,11 +347,7 @@ export async function handler(event) {
       });
 
       const test = safeParseJson(result.text);
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({ ok: true, test, modelUsed: result.modelUsed }),
-      };
+      return Response.json({ ok: true, test, modelUsed: result.modelUsed }, { headers });
     }
 
     const { messages = [], images = [] } = body;
@@ -406,7 +386,7 @@ Language Rule: Mirror the student's language naturally (clear English for Englis
     });
 
     const result = await callGemini({
-      apiKey,
+      ai,
       models,
       contents,
       systemInstruction,
@@ -414,19 +394,14 @@ Language Rule: Mirror the student's language naturally (clear English for Englis
       temperature: 0.3,
     });
 
-    return {
-      statusCode: 200,
-      headers,
-      body: JSON.stringify({ ok: true, reply: result.text, modelUsed: result.modelUsed }),
-    };
+    return Response.json({ ok: true, reply: result.text, modelUsed: result.modelUsed }, { headers });
   } catch (err) {
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({
+    return Response.json(
+      {
         error: 'SERVER_ERROR',
         message: err.message || 'Something went wrong while contacting CA Sarthi engine.',
-      }),
-    };
+      },
+      { status: 500, headers }
+    );
   }
-}
+};
